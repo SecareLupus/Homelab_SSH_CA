@@ -360,6 +360,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/krl", s.handleKRL)
 	s.mux.HandleFunc("/api/v1/ca/user", s.handleAPIUserCA)
 	s.mux.HandleFunc("/api/v1/ca/host", s.handleAPIHostCA)
+	s.mux.HandleFunc("/api/v1/ca/sign-intermediate", s.handleAPISignIntermediate)
 	s.mux.HandleFunc("/api/v1/ca/pam/binary", s.handleAPIPAMBinary)
 	s.mux.HandleFunc("/api/v1/host/renew", s.handleAPIHostRenew)
 	s.mux.HandleFunc("/api/v1/host/report", s.handleAPIHostReport)
@@ -919,6 +920,68 @@ func (s *Server) handleAdminOfflineSign(w http.ResponseWriter, r *http.Request) 
 	s.db.LogEvent(&uid, "intermediate_cert_signed", certType)
 
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Write(ssh.MarshalAuthorizedKey(cert))
+}
+
+// handleAPISignIntermediate is the API-key-authenticated endpoint for signing
+// intermediate CA certificates. Used by the intermediate CA to auto-bootstrap
+// trust with the root CA during initial setup.
+func (s *Server) handleAPISignIntermediate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+
+	username := s.authenticate(r)
+	if username == "" {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	if !s.isAdmin(username) {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+
+	var req struct {
+		PubKey string `json:"pubkey"`
+		Type   string `json:"type"`
+		TTL    uint64 `json:"ttl"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON: "+err.Error(), 400)
+		return
+	}
+
+	if req.TTL == 0 {
+		req.TTL = 31536000 // 1 year default
+	}
+
+	pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(req.PubKey))
+	if err != nil {
+		http.Error(w, "Invalid public key", 400)
+		return
+	}
+
+	var cert *ssh.Certificate
+	if req.Type == "user" {
+		cert, err = s.ca.SignIntermediateUserCertificate(pubKey, "intermediate-user-ca", req.TTL)
+	} else if req.Type == "host" {
+		cert, err = s.ca.SignIntermediateHostCertificate(pubKey, "intermediate-host-ca", req.TTL)
+	} else {
+		http.Error(w, "Invalid type: must be 'user' or 'host'", 400)
+		return
+	}
+
+	if err != nil {
+		http.Error(w, "Signing failed: "+err.Error(), 500)
+		return
+	}
+
+	// Log it
+	uid, _ := s.db.GetUserID(username)
+	s.db.LogEvent(&uid, "intermediate_cert_signed", req.Type)
+
+	w.Header().Set("Content-Type", "text/plain")
 	w.Write(ssh.MarshalAuthorizedKey(cert))
 }
 

@@ -33,6 +33,9 @@ type Config struct {
 	SessionSecret        string         `json:"session_secret"`
 	InitialAdminPassword string         `json:"initial_admin_password"`
 	Production           bool           `json:"production"`
+	// Root CA bootstrap (intermediate only)
+	RootCAURL    string `json:"root_ca_url"`
+	RootCAAPIKey string `json:"root_ca_api_key"`
 }
 
 type OIDCConfig struct {
@@ -94,6 +97,8 @@ func Load() (*Config, error) {
 	sessionSecret := os.Getenv("SESSION_SECRET")
 	initialAdminPassword := os.Getenv("INITIAL_ADMIN_PASSWORD")
 	production := os.Getenv("FENRIR_ENV") == "production"
+	rootCAURL := os.Getenv("ROOT_CA_URL")
+	rootCAAPIKey := os.Getenv("ROOT_CA_API_KEY")
 
 	rpName := os.Getenv("WEBAUTHN_RP_DISPLAY_NAME")
 	if rpName == "" {
@@ -149,5 +154,7 @@ func Load() (*Config, error) {
 		SessionSecret:        sessionSecret,
 		InitialAdminPassword: initialAdminPassword,
 		Production:           production,
+		RootCAURL:            rootCAURL,
+		RootCAAPIKey:         rootCAAPIKey,
 	}, nil
 }

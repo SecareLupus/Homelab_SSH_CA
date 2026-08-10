@@ -42,6 +42,47 @@ paths:
               schema:
                 type: string
 
+  /api/v1/ca/sign-intermediate:
+    post:
+      summary: Sign Intermediate CA Certificate
+      description: |
+        Signs an intermediate CA public key, producing a certificate chained to
+        this CA's root key. Used by online intermediates to auto-bootstrap trust
+        during initial setup. Requires admin API key authentication.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pubkey:
+                  type: string
+                  description: SSH public key of the intermediate CA (authorized_keys format)
+                type:
+                  type: string
+                  enum: [user, host]
+                  description: Certificate type
+                ttl:
+                  type: integer
+                  description: Validity period in seconds (default 31536000 = 1 year)
+              required:
+                - pubkey
+                - type
+      responses:
+        "200":
+          description: Signed intermediate certificate
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Missing or invalid API key
+        "403":
+          description: Not an admin
+
   /krl:
     get:
       summary: Get Key Revocation List (KRL)
